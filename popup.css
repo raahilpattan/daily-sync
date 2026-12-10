@@ -494,6 +494,96 @@ h1 .logo {
 }
 .res-note { color: var(--muted); font-size: 12.5px; }
 
+/* Trivia answers: numbered chip (hover shows the question), answer, tier emoji. */
+.res-answers {
+  grid-column: 2 / -1;
+  list-style: none;
+  margin-top: 6px;
+  display: flex; flex-direction: column; gap: 3px;
+}
+.board .res-answers li { display: grid; grid-template-columns: 20px 1fr auto; align-items: center; gap: 8px; padding: 0; border: 0; background: none; }
+.q-num {
+  width: 20px; height: 20px;
+  display: grid; place-items: center;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--muted);
+  font: 600 11px/1 var(--sans);
+  font-variant-numeric: tabular-nums;
+  cursor: help;
+  outline: none;
+  transition: background 0.12s, color 0.12s;
+}
+.q-num:hover, .q-num:focus-visible { background: rgba(255, 255, 255, 0.14); color: var(--text); }
+.q-ans { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: text; }
+.q-ans.none { color: var(--faint); font-style: italic; }
+.q-tier { font: 12px/1 "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; }
+
+/* Shared hover bubble (position: fixed, placed by friends.js). */
+.bubble {
+  --arrow: 50%;
+  position: fixed;
+  z-index: 50;
+  max-width: 260px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: rgba(30, 31, 38, 0.97);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  color: var(--text);
+  font: 12px/1.4 var(--sans);
+  pointer-events: none;
+  animation: bubble-in 0.12s ease-out both;
+}
+.bubble::after {
+  content: "";
+  position: absolute;
+  left: var(--arrow); top: 100%;
+  width: 8px; height: 8px;
+  margin-left: -4px; margin-top: -4px;
+  background: inherit;
+  border: inherit; border-width: 0 1px 1px 0;
+  transform: rotate(45deg);
+}
+.bubble.below::after { top: 0; border-width: 1px 0 0 1px; }
+.bubble[hidden] { display: none; }
+@keyframes bubble-in { from { opacity: 0; transform: translateY(2px); } to { opacity: 1; transform: none; } }
+
+/* Friend requests notice (shown on every tab). */
+.requests {
+  display: flex; flex-direction: column; gap: 6px;
+  margin: 0 0 10px;
+}
+.requests[hidden] { display: none; }
+.request {
+  display: flex; align-items: center; gap: 8px;
+  padding: 7px 8px 7px 9px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12.5px;
+  animation: results-in 0.18s ease-out both;
+}
+.avatar.sm { width: 24px; height: 24px; font-size: 11px; }
+.req-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; line-height: 1.25; }
+.req-text strong { color: var(--text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.req-text small { color: var(--muted); font-size: 11.5px; }
+.req-btn {
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--muted);
+  font: 600 12px/1.2 var(--sans);
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+.req-btn:hover { color: var(--text); background: rgba(255, 255, 255, 0.08); }
+.req-btn.accept { color: var(--green); border-color: rgba(74, 222, 128, 0.25); background: rgba(74, 222, 128, 0.08); }
+.req-btn.accept:hover { background: rgba(74, 222, 128, 0.15); }
+.req-btn:disabled { opacity: 0.5; cursor: default; }
+
 .board .skeleton { height: 46px; }
 .board .skeleton::after {
   content: ""; position: absolute; inset: 14px 12px;

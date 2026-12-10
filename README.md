@@ -86,7 +86,7 @@ Tracking works without an account. The Friends tab is only for comparing progres
 1. Open the **Friends** tab and click **Sign in with Google**.
 2. You'll get a 6-character **friend code**. Click it to copy it and send it to a friend.
 3. To add someone, type their **friend code** or the **email they signed in with** into the box and click **Add**.
-4. **They have to add you back.** Until they do, they appear under *"Waiting for them to add you back"*, and neither of you can see the other's progress.
+4. They get a small **friend request** at the top of their popup with **Accept** and **Deny** buttons, so they don't need to type your code back. Until they accept, you'll see them under *"Waiting for them to accept"*, and neither of you can see the other's progress.
 5. Once you've added each other, the leaderboard shows who has finished how many games today, with one dot per game in their list, and their 🔥 streak. Click ↻ to refresh it.
 
 Everyone is scored out of their own list, so someone who hides two games shows as "3/4", not "3/6". Ranking goes by games finished, then by how much of their list they've done, then by who finished first.
@@ -98,7 +98,9 @@ Click a friend on the leaderboard to see the games they've finished today:
 - For games **you've also finished**, you see their score and emoji grid, for example *Wordle 3/6* with the coloured squares, or *Connections · 1 mistake*.
 - For games **you haven't finished yet**, their result stays hidden and shows **Play it to see**. Click that to open the game. Their result unlocks as soon as you finish it.
 
-The grids are the same spoiler-free squares the games put in their own Share text. No words or answers are ever stored. The lock is enforced by the database rules, not just hidden in the popup.
+For **Krillion**, you also see what they answered for each of the 7 questions, with the tier they scored. Hover over (or tab to) a question number to see the question in a bubble.
+
+The grids are the same spoiler-free squares the games put in their own Share text. Apart from Krillion's answers, no words or answers are ever stored. The lock is enforced by the database rules, not just hidden in the popup.
 
 How each game's score is captured:
 
@@ -143,7 +145,7 @@ You're running a fork without its own Firebase and Google sign-in configuration.
 
 ## Privacy
 
-- **Tracking happens entirely in your browser.** Your daily history for streaks and stats stays there too. The extension only runs on the six game sites listed above. It stores whether each game is finished today, plus your score and emoji grid. When you click a game's own Share button, it keeps only the score and emoji lines from the shared text.
+- **Tracking happens entirely in your browser.** Your daily history for streaks and stats stays there too. The extension only runs on the six game sites listed above. It stores whether each game is finished today, plus your score and emoji grid. When you click a game's own Share button, it keeps only the score and emoji lines from the shared text. For Krillion it also keeps the day's questions and your answers, so friends who've played it can compare.
 - **Nothing is uploaded unless you sign in** to Friends. If you do, it stores your Google name, email, profile photo, friend code, friend list and daily results, which games are in your list and your current streak, so that friends you've *both* added can see them. A friend only sees your score for a game once they've finished it too.
 - You can delete all of it at any time with **Delete account**.
 
@@ -175,7 +177,7 @@ The extension uses Firebase over REST rather than the Firebase JS SDK. MV3 bans 
 
 Permissions: `storage`, `alarms` and `identity`. Content scripts only match the six game URLs.
 
-Result details never contain letters. `emojiGrid()` keeps only emoji lines without letters, and `background.js` applies the same filter again before anything is stored or uploaded.
+Result grids never contain letters. `emojiGrid()` keeps only emoji lines without letters, and `background.js` applies the same filter again before anything is stored or uploaded. The one exception is Krillion's `answers` list (`[{ q, a, tier }]`, at most 7), which `background.js` cleans separately and the rules only accept on the `krillion` result doc.
 
 ### Debugging a detector
 
@@ -222,8 +224,9 @@ Firestore schema:
 users/{uid}                          { uid, displayName, email, photoURL, friendCode, createdAt, updatedAt }
 users/{uid}/dailyStats/{YYYY-MM-DD}  { date, completed: { wordle: { at }, … }, tracked: [ids], count, total, streak, updatedAt }
 users/{uid}/dailyStats/{date}/results/{gameId}
-                                     { game, result, summary, grid, at }       ← readable by a friend only if they finished that game that day
-users/{uid}/friends/{friendUid}      { uid, displayName, photoURL, addedAt }   ← people this user added
+                                     { game, result, summary, grid, at, answers? }  ← readable by a friend only if they finished that game that day; answers is Krillion only
+users/{uid}/friends/{friendUid}      { uid, displayName, photoURL, addedAt, requested }   ← people this user added
+users/{uid}/requests/{fromUid}       { uid, displayName, photoURL, at }        ← friend requests waiting for this user (sender writes, owner accepts or denies)
 friendCodes/{CODE}                   { uid, displayName, photoURL }            ← lookup by code (get only)
 emailIndex/{email}                   { uid, displayName, photoURL }            ← lookup by exact email (get only)
 ```

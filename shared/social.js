@@ -10,7 +10,10 @@
 //     { game, result, summary, grid, at }   ← readable by a friend only if THEY finished
 //                                              that game today too (see firestore.rules)
 // users/{uid}/friends/{friendUid}
-//     { uid, displayName, photoURL, addedAt }      ← people *I* added
+//     { uid, displayName, photoURL, addedAt, requested }   ← people *I* added
+// users/{uid}/requests/{fromUid}
+//     { uid, displayName, photoURL, at }   ← friend requests TO this user; the sender
+//                                            writes it, the recipient accepts or denies
 // friendCodes/{CODE}        { uid, displayName, photoURL }   ← lookup by friend code
 // emailIndex/{emailLower}   { uid, displayName, photoURL }   ← lookup by exact email
 //
@@ -122,6 +125,7 @@ export async function pushDailyStats(snap) {
         summary: e.detail?.summary || '',
         grid: e.detail?.grid || '',
         at: e.at || Date.now(),
+        ...(Array.isArray(e.detail?.answers) && e.detail.answers.length && { answers: e.detail.answers }),
       };
       const json = JSON.stringify(doc);
       if (pushedResults.get(key) === json) return;
@@ -154,7 +158,11 @@ export async function getFriendResults(uid, snap) {
     try {
       const r = await db.get(`users/${uid}/dailyStats/${date}/results/${g.id}`);
       if (!r) return { ...base, locked: false, result: 'done', summary: '', grid: '' };
-      return { ...base, locked: false, result: r.result || 'done', summary: r.summary || '', grid: r.grid || '' };
+      return {
+        ...base, locked: false,
+        result: r.result || 'done', summary: r.summary || '', grid: r.grid || '',
+        ...(Array.isArray(r.answers) && { answers: r.answers }),
+      };
     } catch (e) {
       if (e.status === 403) return { ...base, locked: true };
       throw e;
@@ -163,7 +171,26 @@ export async function getFriendResults(uid, snap) {
   return { date, games };
 }
 
-/** Add a friend by email address or friend code. */
+/** My card as stored in users/{me}: the rules require requests to match it exactly. */
+async function myCard(me) {
+  const profile = await db.get(`users/${me.uid}`);
+  return {
+    uid: me.uid,
+    displayName: profile?.displayName ?? me.displayName,
+    photoURL: profile?.photoURL ?? null,
+  };
+}
+
+/** Ask `uid` to add me back: they get an Accept/Deny notice in their popup. */
+async function sendRequest(me, uid) {
+  await db.set(`users/${uid}/requests/${me.uid}`, { ...(await myCard(me)), at: new Date() });
+}
+
+/**
+ * Add a friend by email address or friend code. This also sends them a friend request.
+ * If they had already sent me one, adding them accepts it, so we're friends straight away.
+ * Returns { uid, displayName, mutual }.
+ */
 export async function addFriend(input) {
   const me = await requireUser();
   const raw = String(input || '').trim();
@@ -184,8 +211,61 @@ export async function addFriend(input) {
     displayName: hit.displayName || 'Friend',
     photoURL: hit.photoURL || null,
     addedAt: new Date(),
+    requested: true,
   });
-  return { uid: hit.uid, displayName: hit.displayName };
+
+  // Did they already ask me? Then this is an accept: clear their request, no need to send one.
+  const theirs = await db.get(`users/${me.uid}/requests/${hit.uid}`).catch(() => null);
+  if (theirs) {
+    await db.delete(`users/${me.uid}/requests/${hit.uid}`).catch(() => {});
+  } else {
+    await sendRequest(me, hit.uid).catch((e) => console.warn('[DailyTracker] request not sent:', e.message));
+  }
+  return { uid: hit.uid, displayName: hit.displayName, mutual: !!theirs };
+}
+
+/**
+ * Friend requests waiting for me, oldest first. Requests from people I've already added
+ * are cleaned up silently (we're already friends).
+ */
+export async function listRequests() {
+  const me = await requireUser();
+  const [requests, friends] = await Promise.all([
+    db.list(`users/${me.uid}/requests`),
+    db.list(`users/${me.uid}/friends`),
+  ]);
+  const mine = new Set(friends.map((f) => f.id));
+  const out = [];
+  for (const r of requests) {
+    if (mine.has(r.id)) {
+      db.delete(`users/${me.uid}/requests/${r.id}`).catch(() => {});
+      continue;
+    }
+    out.push({ uid: r.id, displayName: r.displayName || 'Someone', photoURL: r.photoURL || null, at: r.at || null });
+  }
+  return out.sort((a, b) => String(a.at).localeCompare(String(b.at)));
+}
+
+/** Accept a friend request: add them back and clear the request. */
+export async function acceptRequest(uid) {
+  const me = await requireUser();
+  const req = await db.get(`users/${me.uid}/requests/${uid}`);
+  if (!req) throw new Error('That request is gone');
+  await db.set(`users/${me.uid}/friends/${uid}`, {
+    uid,
+    displayName: req.displayName || 'Friend',
+    photoURL: req.photoURL || null,
+    addedAt: new Date(),
+    requested: true,
+  });
+  await db.delete(`users/${me.uid}/requests/${uid}`);
+  return { uid, displayName: req.displayName || 'Friend' };
+}
+
+/** Deny a friend request. They aren't told; they just stay "waiting" on their side. */
+export async function denyRequest(uid) {
+  const me = await requireUser();
+  await db.delete(`users/${me.uid}/requests/${uid}`);
 }
 
 /**
@@ -205,9 +285,13 @@ export async function deleteAccount() {
     const results = await db.list(`users/${me.uid}/dailyStats/${s.id}/results`);
     await Promise.all(results.map((r) => db.delete(`users/${me.uid}/dailyStats/${s.id}/results/${r.id}`)));
   }));
+  const requests = await db.list(`users/${me.uid}/requests`).catch(() => []);
   await Promise.all([
     ...stats.map((s) => db.delete(`users/${me.uid}/dailyStats/${s.id}`)),
+    // My outgoing requests (sitting in their inbox), then my friends list.
+    ...friends.map((f) => db.delete(`users/${f.id}/requests/${me.uid}`).catch(() => {})),
     ...friends.map((f) => db.delete(`users/${me.uid}/friends/${f.id}`)),
+    ...requests.map((r) => db.delete(`users/${me.uid}/requests/${r.id}`).catch(() => {})),
   ]);
   pushedResults.clear();
   if (profile?.friendCode) await db.delete(`friendCodes/${profile.friendCode}`).catch(() => {});
@@ -219,6 +303,8 @@ export async function deleteAccount() {
 export async function removeFriend(uid) {
   const me = await requireUser();
   await db.delete(`users/${me.uid}/friends/${uid}`);
+  // Withdraw my request too, if they never answered it.
+  await db.delete(`users/${uid}/requests/${me.uid}`).catch(() => {});
 }
 
 /**
@@ -266,8 +352,16 @@ export async function getLeaderboard(snap) {
       }
       rows.push({ ...base, streak, ...summarize(stats?.completed, tracked) });
     } catch (e) {
-      if (e.status === 403) pending.push(base); // they haven't added me back yet
-      else rows.push({ ...base, tracked: ALL, completed: [], count: 0, total: ALL.length, lastAt: 0, streak: null, error: true });
+      if (e.status === 403) {
+        pending.push(base); // they haven't added me back yet
+        // Added before friend requests existed? Send one now, just once, so a denied
+        // request isn't re-sent every time the leaderboard loads.
+        if (!f.requested) {
+          sendRequest(me, f.id)
+            .then(() => db.merge(`users/${me.uid}/friends/${f.id}`, { requested: true }))
+            .catch(() => {});
+        }
+      } else rows.push({ ...base, tracked: ALL, completed: [], count: 0, total: ALL.length, lastAt: 0, streak: null, error: true });
     }
   }));
 

@@ -3,7 +3,7 @@ import {
   normalizePrefs, orderedGames, visibleGames,
 } from './shared/games.js';
 import { HISTORY_KEY, streaks, perfectDays, averageLabel, calendar } from './shared/history.js';
-import { activateFriends, onLocalProgressChanged } from './friends.js';
+import { activateFriends, onLocalProgressChanged, loadRequests } from './friends.js';
 
 const $ = (id) => document.getElementById(id);
 const list = $('game-list');
@@ -365,3 +365,4 @@ render();
 tick();
 setInterval(tick, 20000);
 load();
+loadRequests();

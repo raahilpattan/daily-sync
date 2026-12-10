@@ -6,7 +6,10 @@ import {
 } from './shared/games.js';
 import { HISTORY_KEY, dayEntry, withDay, streaks } from './shared/history.js';
 import { signIn, signOut, currentUser, isFirebaseConfigured } from './shared/firebase.js';
-import { ensureProfile, pushDailyStats, addFriend, removeFriend, getLeaderboard, getFriendResults, deleteAccount } from './shared/social.js';
+import {
+  ensureProfile, pushDailyStats, addFriend, removeFriend, getLeaderboard, getFriendResults, deleteAccount,
+  listRequests, acceptRequest, denyRequest,
+} from './shared/social.js';
 
 const ALARM = 'midnight-reset';
 
@@ -68,13 +71,30 @@ function ensureFresh() {
  * A result detail from a content script: { summary: "4/6", grid: "🟩🟨⬛…" }.
  * Kept short, and any line with letters is dropped, so no answers can slip through.
  */
-function cleanDetail(d) {
+function cleanDetail(d, gameId) {
   if (!d || typeof d !== 'object') return null;
   const summary = typeof d.summary === 'string' ? d.summary.trim().slice(0, 40) : '';
   const grid = typeof d.grid === 'string'
     ? d.grid.split('\n').map((l) => l.trim()).filter((l) => l && !/[A-Za-z]/.test(l)).slice(0, 12).join('\n').slice(0, 400)
     : '';
-  return summary || grid ? { summary, grid } : null;
+  // Krillion only: the day's questions and the player's answers. They're shown to friends
+  // who've finished that day's Krillion too (the results lock in firestore.rules).
+  const answers = gameId === 'krillion' ? cleanAnswers(d.answers) : null;
+  if (!summary && !grid && !answers) return null;
+  return { summary, grid, ...(answers && { answers }) };
+}
+
+const KRILLION_TIERS = new Set(['plankton', 'tooclever', 'schooler', 'rare', 'deepcut', 'krillion', 'miss']);
+
+/** [{ q, a, tier }] — question text, the player's answer, and how it scored. Max 7. */
+function cleanAnswers(list) {
+  if (!Array.isArray(list) || !list.length) return null;
+  const out = list.slice(0, 7).map((x) => ({
+    q: typeof x?.q === 'string' ? x.q.trim().slice(0, 200) : '',
+    a: typeof x?.a === 'string' ? x.a.trim().slice(0, 60) : '',
+    tier: KRILLION_TIERS.has(x?.tier) ? x.tier : 'miss',
+  }));
+  return out.some((x) => x.q || x.a) ? out : null;
 }
 
 function setGame(gameId, completed, meta = {}) {
@@ -82,17 +102,17 @@ function setGame(gameId, completed, meta = {}) {
     const state = freshOrEmpty(await readState());
     const prev = state.games[gameId];
     if (completed) {
-      const detail = cleanDetail(meta.detail);
+      const detail = cleanDetail(meta.detail, gameId);
       if (prev?.completed && meta.source !== 'manual') {
         // Already ticked: keep the original time, but
         //  • take a result detail if this report has one we don't (a Share click always
         //    wins, it's the game's own summary), and
         //  • let a definite win/fail correct an earlier guess, unless that came from Share.
-        const takeDetail = detail && (!prev.detail || meta.source === 'share');
+        const takeDetail = detail && (!prev.detail || meta.source === 'share' || (detail.answers && !prev.detail.answers));
         const fixResult = (meta.result === 'win' || meta.result === 'fail') &&
           meta.result !== prev.result && (prev.source !== 'share' || meta.source === 'share');
         if (!takeDetail && !fixResult) return state;
-        if (takeDetail) prev.detail = detail;
+        if (takeDetail) prev.detail = { ...detail, ...(!detail.answers && prev.detail?.answers && { answers: prev.detail.answers }) };
         if (fixResult) prev.result = meta.result;
       } else {
         state.games[gameId] = {
@@ -221,6 +241,22 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
     case 'ADD_FRIEND':
       respond(sendResponse, () => addFriend(msg.query));
+      return true;
+
+    case 'GET_REQUESTS':
+      // Friend requests waiting for me. Quietly empty when Friends isn't set up or I'm signed out.
+      respond(sendResponse, async () => {
+        if (!isFirebaseConfigured() || !(await currentUser())) return [];
+        return listRequests();
+      });
+      return true;
+
+    case 'ACCEPT_REQUEST':
+      respond(sendResponse, () => acceptRequest(msg.uid));
+      return true;
+
+    case 'DENY_REQUEST':
+      respond(sendResponse, () => denyRequest(msg.uid));
       return true;
 
     case 'REMOVE_FRIEND':

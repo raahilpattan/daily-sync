@@ -21,6 +21,9 @@
       </div>
     </header>
 
+    <!-- Friend requests: a small notice on every tab, with Accept / Deny. -->
+    <div id="requests" class="requests" aria-live="polite" hidden></div>
+
     <!-- ───────── My Games ───────── -->
     <section id="panel-games" class="panel" role="tabpanel" aria-labelledby="tab-games">
       <div class="progress-block">
@@ -121,7 +124,7 @@
         <ol id="leaderboard" class="board" aria-live="polite"></ol>
 
         <div id="pending-wrap" class="pending-wrap" hidden>
-          <h3>Waiting for them to add you back</h3>
+          <h3>Waiting for them to accept</h3>
           <ul id="pending" class="pending"></ul>
         </div>
 
@@ -147,6 +150,9 @@
       <span id="reset-countdown">Resets at midnight</span>
     </footer>
   </main>
+
+  <!-- Hover bubble for Krillion questions (lives outside the clipped leaderboard). -->
+  <div id="bubble" class="bubble" role="tooltip" hidden></div>
 
   <template id="row-template">
     <li class="game">

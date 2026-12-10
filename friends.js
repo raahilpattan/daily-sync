@@ -127,13 +127,64 @@ function fillResults(li, friend, data, error) {
     }
     item.append(dot, name, score);
 
-    if (!r.locked && r.grid) {
+    if (!r.locked && r.answers?.length) {
+      item.append(answersList(r.answers));
+    } else if (!r.locked && r.grid) {
       item.append(Object.assign(document.createElement('pre'), { className: 'res-grid', textContent: r.grid }));
     }
     items.push(item);
   }
   li.replaceChildren(...items);
 }
+
+// ---------- Trivia answers (Krillion) ----------
+// One row per round: a numbered chip (hover/focus shows the question), their answer, the tier emoji.
+const TIER_EMOJI = { plankton: '🫧', tooclever: '🤡', schooler: '🐟', rare: '🦑', deepcut: '🏮', krillion: '🌟', miss: '⬛' };
+
+function answersList(answers) {
+  const ol = document.createElement('ol');
+  ol.className = 'res-answers';
+  answers.forEach((a, i) => {
+    const row = document.createElement('li');
+    const num = Object.assign(document.createElement('span'), { className: 'q-num', textContent: String(i + 1), tabIndex: 0 });
+    num.setAttribute('aria-label', `Question ${i + 1}: ${a.q || 'unknown'}`);
+    if (a.q) {
+      num.addEventListener('mouseenter', () => showBubble(num, a.q));
+      num.addEventListener('focus', () => showBubble(num, a.q));
+      num.addEventListener('mouseleave', hideBubble);
+      num.addEventListener('blur', hideBubble);
+      num.addEventListener('click', (e) => e.stopPropagation());
+    }
+    const ans = Object.assign(document.createElement('span'), {
+      className: `q-ans${a.a ? '' : ' none'}`,
+      textContent: a.a || 'No answer',
+    });
+    const tier = Object.assign(document.createElement('span'), { className: 'q-tier', textContent: TIER_EMOJI[a.tier] || '' });
+    row.append(num, ans, tier);
+    ol.append(row);
+  });
+  return ol;
+}
+
+// The bubble lives on <body> because the leaderboard clips its overflow.
+function showBubble(anchor, text) {
+  const b = $('bubble');
+  b.textContent = text;
+  b.hidden = false;
+  const r = anchor.getBoundingClientRect();
+  const bw = b.offsetWidth, bh = b.offsetHeight;
+  const vw = document.documentElement.clientWidth;
+  let left = r.left + r.width / 2 - bw / 2;
+  left = Math.max(8, Math.min(left, vw - bw - 8));
+  let top = r.top - bh - 8;
+  b.classList.toggle('below', top < 8);
+  if (top < 8) top = r.bottom + 8;
+  b.style.left = `${left}px`;
+  b.style.top = `${top}px`;
+  b.style.setProperty('--arrow', `${r.left + r.width / 2 - left}px`);
+}
+function hideBubble() { $('bubble').hidden = true; }
+document.addEventListener('scroll', hideBubble, true);
 
 function renderBoard(data) {
   lastBoard = data;
@@ -302,6 +353,7 @@ $('signin-btn').addEventListener('click', async () => {
 
 $('signout-btn').addEventListener('click', async () => {
   await send({ type: 'SIGN_OUT' });
+  cachedRequests = []; saveRequests(); renderRequests([]);
   loaded = false;
   show('signedOut');
 });
@@ -324,6 +376,7 @@ $('delete-btn').addEventListener('click', async () => {
   btn.classList.remove('armed');
   btn.textContent = 'Delete account';
   if (!res?.ok) return setMsg($('add-msg'), res?.error || 'Could not delete account', 'error');
+  cachedRequests = []; saveRequests(); renderRequests([]);
   loaded = false;
   show('signedOut');
   setMsg($('signin-msg'), 'Your account and all its data were deleted.', 'ok');
@@ -353,9 +406,68 @@ $('add-form').addEventListener('submit', async (e) => {
   $('add-btn').disabled = false;
   if (!res?.ok) return setMsg($('add-msg'), res?.error || 'Could not add friend', 'error');
   input.value = '';
-  setMsg($('add-msg'), `Added ${res.data.displayName}. They'll appear once they add you back.`, 'ok');
+  setMsg($('add-msg'), res.data.mutual
+    ? `You and ${res.data.displayName} are now friends.`
+    : `Request sent to ${res.data.displayName}. They'll appear once they accept.`, 'ok');
   refresh();
 });
+
+// ---------- Friend requests ----------
+// Someone typed my code: show a small notice (on every tab) with Accept / Deny.
+const REQ_CACHE = 'dgt-requests';
+
+function renderRequests(list) {
+  const box = $('requests');
+  box.replaceChildren(...list.map((r) => {
+    const row = document.createElement('div');
+    row.className = 'request';
+    const text = document.createElement('span');
+    text.className = 'req-text';
+    text.append(
+      Object.assign(document.createElement('strong'), { textContent: r.displayName, title: r.displayName }),
+      Object.assign(document.createElement('small'), { textContent: 'wants to be friends' }),
+    );
+    const accept = Object.assign(document.createElement('button'), { type: 'button', className: 'req-btn accept', textContent: 'Accept' });
+    const deny = Object.assign(document.createElement('button'), { type: 'button', className: 'req-btn deny', textContent: 'Deny' });
+    deny.setAttribute('aria-label', `Deny ${r.displayName}`);
+    accept.setAttribute('aria-label', `Accept ${r.displayName}`);
+    const act = (type) => async () => {
+      accept.disabled = deny.disabled = true;
+      const res = await send({ type, uid: r.uid });
+      if (!res?.ok) {
+        accept.disabled = deny.disabled = false;
+        text.replaceChildren(res?.error || 'Something went wrong');
+        return;
+      }
+      cachedRequests = cachedRequests.filter((x) => x.uid !== r.uid);
+      saveRequests();
+      renderRequests(cachedRequests);
+      if (type === 'ACCEPT_REQUEST' && loaded) refresh();
+    };
+    accept.addEventListener('click', act('ACCEPT_REQUEST'));
+    deny.addEventListener('click', act('DENY_REQUEST'));
+    row.append(avatar(r, 'avatar sm'), text, accept, deny);
+    return row;
+  }));
+  box.hidden = list.length === 0;
+}
+
+let cachedRequests = [];
+function saveRequests() {
+  try { localStorage.setItem(REQ_CACHE, JSON.stringify(cachedRequests)); } catch { /* ignore */ }
+}
+
+/** Called by popup.js on open: show cached requests instantly, then fetch fresh ones. */
+export async function loadRequests() {
+  try { cachedRequests = JSON.parse(localStorage.getItem(REQ_CACHE) || '[]'); } catch { cachedRequests = []; }
+  if (!Array.isArray(cachedRequests)) cachedRequests = [];
+  renderRequests(cachedRequests);
+  const res = await send({ type: 'GET_REQUESTS' });
+  if (!res?.ok) return;
+  cachedRequests = res.data || [];
+  saveRequests();
+  renderRequests(cachedRequests);
+}
 
 /** Called by popup.js whenever the Friends tab is shown. */
 export function activateFriends() {

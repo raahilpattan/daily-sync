@@ -42,15 +42,15 @@ Streaks and stats
 Keep your streak going! The Stats tab shows your current and best streak, a calendar of the days you played, and your average score for each puzzle.
 
 Friends leaderboard (optional)
-Sign in with Google, share your friend code, and add friends by code or email. Once you've added each other, you'll see a daily leaderboard of who has finished what, along with everyone's streak.
+Sign in with Google, share your friend code, and add friends by code or email. They get a friend request they can accept with one click, and then you'll both see a daily leaderboard of who has finished what, along with everyone's streak.
 
 Compare results, no spoilers
-Click a friend to see their score and emoji grid for each puzzle. Their result stays locked until you've finished that puzzle yourself, so nobody gets spoiled. Most scores are recorded automatically. For a few puzzles, click the game's own Share button to record yours.
+Click a friend to see their score and emoji grid for each puzzle. For trivia puzzles, you can also see what they answered, and hover over a question number to see the question. Their result stays locked until you've finished that puzzle yourself, so nobody gets spoiled. Most scores are recorded automatically. For a few puzzles, click the game's own Share button to record yours.
 
 PRIVACY
 • Tracking happens entirely in your browser, and the extension only runs on the supported game websites.
 • Nothing is uploaded unless you sign in for Friends. If you do, your name, email, photo, friend list, daily results, streak and which puzzles are in your list are stored so that friends you've both added can see them.
-• Only spoiler-free scores and emoji grids are saved, never words or answers.
+• Only spoiler-free scores and emoji grids are saved. The one exception is trivia puzzles, where your answers are shared with friends who have finished the same puzzle.
 • You can delete your account and all its data from the extension at any time.
 Privacy policy: https://raahilpattan.github.io/daily-sync/privacy.html
 
@@ -97,7 +97,7 @@ Don't upload the logo to the Google Auth Platform **Branding** page. Adding a lo
 - ☑ **User activity**: which listed daily games were completed, when, and the score/emoji grid (only when signed in)
 - ☐ Everything else (health, financial, location, web history, website content, personal communications)
 
-Note on "website content": the extension reads game pages *locally* to detect completion. It only stores a completed flag, the time, and a short spoiler-free score and emoji grid.
+Note on "website content": the extension reads game pages *locally* to detect completion. It only stores a completed flag, the time, and a short spoiler-free score and emoji grid (plus, for the trivia game, that day's questions and the user's answers).
 
 **Certifications:** tick all three:
 - ☑ I do not sell or transfer user data to third parties, outside of the approved use cases

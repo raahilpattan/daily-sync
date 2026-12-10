@@ -29,6 +29,20 @@ service cloud.firestore {
         allow create, update: if isMe(uid) && friendUid != uid;
       }
 
+      // Friend requests TO this user: requests/{fromUid}. Anyone signed in can send one in
+      // their own name only, with their real profile name/photo (checked against their
+      // users doc, so nobody can pose as someone else). The recipient lists them and
+      // accepts (adds back) or denies (deletes); the sender can delete their own.
+      match /requests/{fromUid} {
+        allow list: if isMe(uid);
+        allow get, delete: if isMe(uid) || isMe(fromUid);
+        allow create, update: if isMe(fromUid) && fromUid != uid
+          && request.resource.data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'at'])
+          && request.resource.data.uid == fromUid
+          && request.resource.data.displayName == get(/databases/$(database)/documents/users/$(fromUid)).data.displayName
+          && request.resource.data.photoURL == get(/databases/$(database)/documents/users/$(fromUid)).data.photoURL;
+      }
+
       // Daily progress: visible to the owner and anyone the owner has added.
       // Holds only which games are done and when, never scores.
       match /dailyStats/{date} {
@@ -38,17 +52,22 @@ service cloud.firestore {
           && request.resource.data.count >= 0
           && request.resource.data.count <= 20;
 
-        // Per-game result (score + emoji grid). A friend can read it only if they've
-        // finished the same game on the same day, so nobody gets spoiled.
+        // Per-game result (score + emoji grid, plus the questions and answers for
+        // Krillion). A friend can read it only if they've finished the same game on the
+        // same day, so nobody gets spoiled.
         match /results/{game} {
           allow read: if isMe(uid) || (addedMe(uid) && iFinished(date, game));
           allow create, update: if isMe(uid)
-            && request.resource.data.keys().hasOnly(['game', 'result', 'summary', 'grid', 'at'])
+            && request.resource.data.keys().hasOnly(['game', 'result', 'summary', 'grid', 'at', 'answers'])
             && request.resource.data.game == game
             && request.resource.data.summary is string
             && request.resource.data.summary.size() <= 40
             && request.resource.data.grid is string
-            && request.resource.data.grid.size() <= 1000;
+            && request.resource.data.grid.size() <= 1000
+            && (!('answers' in request.resource.data)
+                || (game == 'krillion'
+                    && request.resource.data.answers is list
+                    && request.resource.data.answers.size() <= 10));
           allow delete: if isMe(uid);
         }
       }
